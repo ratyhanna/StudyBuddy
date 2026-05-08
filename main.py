@@ -2,71 +2,80 @@ import machine
 import time
 import neopixel
 
+#Configuration
+SENSOR_PIN = 16
+BUZZER_PIN = 15
+NEO_PIN = 4
+NUM_PIXELS = 3
 
-SENSOR_PIN =       # Pinni, johon sensori on kytketty
-BUZZER_PIN =       # Pinni, johon summeri on kytketty
-NEO_PIN =          # Pinni, johon NeoPixelit on kytketty
-NUM_PIXELS = 2
-
-# Alustukset
+# Hardware Initialization
 sensor = machine.Pin(SENSOR_PIN, machine.Pin.IN)
 buzzer = machine.Pin(BUZZER_PIN, machine.Pin.OUT)
 pixels = neopixel.NeoPixel(machine.Pin(NEO_PIN), NUM_PIXELS)
 
-# Aikavakiot (sekunteina testailua varten, muuta lopuksi 25*60 ja 5*60)
-STUDY_TIME = 25 * 60
-BREAK_TIME = 5 * 60
+# Times (seconds)
+STUDY_TIME = 1 * 60
+BREAK_TIME = 1 * 60
+WARNING_TIME = 20 # Kuinka monta sekuntia ennen loppua väri alkaa muuttua
 
 def set_colors(r, g, b):
     for i in range(NUM_PIXELS):
         pixels[i] = (r, g, b)
     pixels.write()
 
-def alarm(state):
-    if state:
+def beep(times=1):
+    for _ in range(times):
         buzzer.value(1)
-        set_colors(255, 0, 0) # Punainen vilkku
-    else:
+        time.sleep(0.1)
         buzzer.value(0)
+        time.sleep(0.1)
 
 def phone_present():
-    # Huom: Jotkut sensorit antavat 0 kun kohde on lähellä. 
-    # Jos koodi toimii päinvastoin, vaihda tämä: return sensor.value() == 0
-    return sensor.value() == 1
-
+    return sensor.value() == 0
+time.sleep(2)
 while True:
-    # 1. ODOTUSTILA: Odotetaan että puhelin lasketaan paikalle
-    set_colors(0, 0, 100) # Sininen valo odottaessa
+    # 1. standby state
+    set_colors(0, 0, 50) # blue
+    buzzer.value(0)
+
     while not phone_present():
         time.sleep(0.1)
 
-    # 2. OPISKELUJAKSO (25 min)
+    # 2. study state 25 min countdown
     start_time = time.time()
     while time.time() - start_time < STUDY_TIME:
+        elapsed = time.time() - start_time
+        remaining = STUDY_TIME - elapsed
+
         if not phone_present():
-            alarm(True) # Hälytys päälle jos puhelin otetaan pois
+            # alarm state triggered if phone is removed during study
+            buzzer.value(1)
+            set_colors(255, 0, 0)
         else:
-            alarm(False)
-            set_colors(0, 200, 0) # Vihreä valo kun kaikki kunnossa
+            buzzer.value(0)
+            if remaining < WARNING_TIME:
+                # color shift from yellow to red
+                ratio = remaining / WARNING_TIME 
+                r = int(255 * (1 - ratio)) # Punainen lisääntyy
+                g = int(200 * ratio)       # Vihreä vähenee
+                set_colors(r, g, 0)
+            else:
+                set_colors(0, 200, 0) #solid green
+        
         time.sleep(0.1)
 
-    # 3. TAUKOJAKSO (5 min)
-    alarm(False)
-    set_colors(200, 100, 0) # Oranssi valo tauon merkiksi
+    # 3. break state
+    beep(2) # two biibs for notigication
+    set_colors(200, 100, 0) # Orange idicates break time
     
     break_start = time.time()
     while time.time() - break_start < BREAK_TIME:
-        # Tauon aikana puhelin saa olla pois, ei hälytystä
         time.sleep(1)
 
-    # 4. TAUKO PÄÄTTYY: PAKOTA PUHELIN TAKAISIN
-    
-    # Huudetaan summeria niin kauan, kunnes puhelin on taas sensorilla
+    # 4. break is over
     while not phone_present():
-        alarm(True)  # Summeri huutaa ja valot vilkkuu punaisena
+        set_colors(255, 0, 0)
+        buzzer.value(1)
         time.sleep(0.5)
-        # Tehdään hälytyksestä "sykkivä", jotta se on ärsyttävämpi
         buzzer.value(0)
-        time.sleep(0.5)
-    
-    alarm(False) # Sammutetaan hälytys, kun puhelin tunnistettu
+        time.sleep(0.5)leep(1)
